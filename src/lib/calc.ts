@@ -93,6 +93,17 @@ export function chargeSettled(charge: Charge, side: "owner" | "renter"): boolean
   return charge.amount > 0 && paid >= charge.amount - 0.009;
 }
 
+export function weekOverlapsLease(renter: Renter, year: number, month: number, week: number): boolean {
+  const lastDay = new Date(year, month, 0).getDate();
+  const startDay = Math.min((week - 1) * 7 + 1, lastDay);
+  const endDay = Math.min(week * 7, lastDay);
+  const weekStart = `${year}-${String(month).padStart(2, "0")}-${String(startDay).padStart(2, "0")}`;
+  const weekEnd = `${year}-${String(month).padStart(2, "0")}-${String(endDay).padStart(2, "0")}`;
+  if (renter.leaseStart && renter.leaseStart > weekEnd) return false;
+  if (renter.leaseEnd && renter.leaseEnd < weekStart) return false;
+  return true;
+}
+
 export function openRentFor(
   renter: Renter,
   payments: Payment[],
@@ -104,6 +115,7 @@ export function openRentFor(
   const closed = isMonthClosed(year, month, today);
   let open = 0;
   for (let week = 1; week <= 4; week += 1) {
+    if (!weekOverlapsLease(renter, year, month, week)) continue;
     const payment = findPayment(payments, renter.id, year, month, week as WeekNum);
     const paid = payment?.amount ?? 0;
     const tone = weekTone(week, due, closed, paid, renter.weeklyRate);

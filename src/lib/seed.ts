@@ -13,7 +13,10 @@ function dayOfMonth(year: number, month: number, day: number): string {
 
 export async function ensureSampleBooks(): Promise<void> {
   const setting = await sql<{ value: string }>("select value from settings where key = $1", ["sample"]);
-  if (setting[0]?.value !== "pending") return;
+  if (setting[0]?.value !== "pending") {
+    await alignSampleLeases();
+    return;
+  }
   const existing = await sql<{ id: string }>("select id from renters limit 1");
   if (existing.length > 0) {
     await sql("update settings set value = $1 where key = $2", ["ready", "sample"]);
@@ -52,16 +55,16 @@ export async function ensureSampleBooks(): Promise<void> {
   }
 
   const renters = [
-    ["r-marcus", "llc-247", "v-accord", "Marcus Hale", "2195550142", "", "text", 275, shiftDays(today, -70), shiftDays(today, 140), "Pays by text transfer, usually Monday."],
-    ["r-aisha", "llc-247", "v-camry", "Aisha Bennett", "3125550176", "", "call", 290, shiftDays(today, -120), shiftDays(today, 80), ""],
-    ["r-diego", "llc-247", "v-altima", "Diego Morales", "2195550194", "", "text", 260, shiftDays(today, -40), shiftDays(today, 160), "Week 1 still open. Speeding ticket was paid by the company."],
-    ["r-keisha", "llc-247", "v-elantra", "Keisha Ward", "3125550118", "", "text", 250, shiftDays(today, -90), shiftDays(today, 18), "Lease is almost up. Asked about the open Malibu."],
-    ["r-jordan", "llc-nex", "v-k5", "Jordan Ellis", "2195550160", "", "call", 310, shiftDays(today, -200), shiftDays(today, 60), "Parking ticket from last month is fully settled."],
-    ["r-priya", "llc-nex", "v-fusion", "Priya Shah", "3125550188", "priya.shah@example.com", "email", 270, shiftDays(today, -50), shiftDays(today, 200), "Prefers email over calls."],
-    ["r-andre", "llc-nex", "v-mazda", "Andre Cole", "2195550127", "", "text", 295, shiftDays(today, -30), shiftDays(today, 150), ""],
-    ["r-lila", "llc-nex", "v-civic", "Lila Nguyen", "3125550133", "", "text", 255, shiftDays(today, -80), shiftDays(today, 100), ""],
-    ["r-omar", "llc-nex", "v-jetta", "Omar Hassan", "2195550104", "", "text", 280, shiftDays(today, -25), shiftDays(today, 90), "Two weeks behind. Text only."],
-    ["r-elena", "llc-nex", "v-impreza", "Elena Brooks", "3125550190", "", "call", 265, shiftDays(today, -110), shiftDays(today, 40), ""],
+    ["r-marcus", "llc-247", "v-accord", "Marcus Hale", "2195550142", "", "text", 275, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 140), "Pays by text transfer, usually Monday."],
+    ["r-aisha", "llc-247", "v-camry", "Aisha Bennett", "3125550176", "", "call", 290, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 80), ""],
+    ["r-diego", "llc-247", "v-altima", "Diego Morales", "2195550194", "", "text", 260, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 160), "Week 1 still open. Speeding ticket was paid by the company."],
+    ["r-keisha", "llc-247", "v-elantra", "Keisha Ward", "3125550118", "", "text", 250, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 18), "Lease is almost up. Asked about the open Malibu."],
+    ["r-jordan", "llc-nex", "v-k5", "Jordan Ellis", "2195550160", "", "call", 310, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 60), "Parking ticket from last month is fully settled."],
+    ["r-priya", "llc-nex", "v-fusion", "Priya Shah", "3125550188", "priya.shah@example.com", "email", 270, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 200), "Prefers email over calls."],
+    ["r-andre", "llc-nex", "v-mazda", "Andre Cole", "2195550127", "", "text", 295, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 150), ""],
+    ["r-lila", "llc-nex", "v-civic", "Lila Nguyen", "3125550133", "", "text", 255, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 100), ""],
+    ["r-omar", "llc-nex", "v-jetta", "Omar Hassan", "2195550104", "", "text", 280, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 90), "Two weeks behind. Text only."],
+    ["r-elena", "llc-nex", "v-impreza", "Elena Brooks", "3125550190", "", "call", 265, dayOfMonth(prevYear, prevMonth, 1), shiftDays(today, 40), ""],
   ] as const;
 
   for (const r of renters) {
@@ -119,6 +122,23 @@ export async function ensureSampleBooks(): Promise<void> {
   await insertCharge("o-lila", "toll", "llc-nex", "v-civic", "r-lila", shiftDays(today, -11), 6.5, "Indiana Toll Road", 6.5, shiftDays(today, -10), 6.5, shiftDays(today, -7));
 
   await sql("update settings set value = $1 where key = $2", ["ready", "sample"]);
+  await sql(
+    "insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value",
+    ["sample_leases", "aligned"],
+  );
+}
+
+async function alignSampleLeases() {
+  const flag = await sql<{ value: string }>("select value from settings where key = $1", ["sample_leases"]);
+  if (flag[0]?.value === "aligned") return;
+  const today = new Date();
+  const prev = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const start = dayOfMonth(prev.getFullYear(), prev.getMonth() + 1, 1);
+  await sql("update renters set lease_start = $1 where sample = true", [start]);
+  await sql(
+    "insert into settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value",
+    ["sample_leases", "aligned"],
+  );
 }
 
 async function insertPayment(

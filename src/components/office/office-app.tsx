@@ -13,6 +13,7 @@ import {
   dueWeeks,
   findPayment,
   isMonthClosed,
+  weekOverlapsLease,
   monthLabel,
   openRentFor,
   owedByRenter,
@@ -92,7 +93,7 @@ function Gate({ children }: { children: React.ReactNode }) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5">
         <p className="text-sm font-medium text-primary">Fleet Hub</p>
-        <h1 className="mt-2 text-3xl font-semibold">Office password needed</h1>
+        <h1 className="mt-2 font-heading text-4xl leading-none">Office password needed</h1>
         <p className="mt-3 text-muted-foreground">
           Set ADMIN_PASSWORD for this app, then reload. Everyone in the office uses that same password.
         </p>
@@ -103,7 +104,7 @@ function Gate({ children }: { children: React.ReactNode }) {
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5">
         <p className="text-sm font-medium text-primary">Fleet Hub</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">One office password</h1>
+              <h1 className="mt-2 font-heading text-4xl leading-none">One office password</h1>
         <p className="mt-3 text-muted-foreground">
           Everyone signs in with the same password. The books are shared, so a payment saved on one phone shows up for the rest of the office.
         </p>
@@ -156,7 +157,7 @@ function Shell({ view, renterId }: { view: string; renterId?: string }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <div>
             <p className="text-xs font-medium tracking-wide text-primary uppercase">Shared office books</p>
-            <h1 className="text-lg font-semibold">Fleet Hub</h1>
+            <h1 className="font-heading text-2xl leading-none">Fleet Hub</h1>
           </div>
           <div className="flex items-center gap-2">
             <select
@@ -262,7 +263,6 @@ function Home({ books, companyId }: { books: Books; companyId: string }) {
             .map((renter) => ({ renter, owed: owedByRenter(books, renter, today) }))
             .filter((row) => row.owed > 0.009)
             .sort((a, b) => b.owed - a.owed)
-            .slice(0, 8)
             .map(({ renter, owed: amount }) => (
               <li key={renter.id}>
                 <Link href={`/renters/${renter.id}`} className="flex items-center justify-between px-4 py-3 hover:bg-muted/60">
@@ -316,7 +316,7 @@ function Renters({ books, companyId }: { books: Books; companyId: string }) {
       <ul className="divide-y rounded-xl border bg-card">
         {renters.map((renter) => (
           <li key={renter.id}>
-            <Link href={`/renters/${renter.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+            <Link href={`/renters/${renter.id}`} onClick={() => setQuery("")} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
               <span>
                 <span className="block font-medium">{renter.name}</span>
                 <span className="text-sm text-muted-foreground">
@@ -495,7 +495,7 @@ function RenterForm({ books, renter, onClose }: { books: Books; renter?: Renter;
             <Input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </Field>
           <Field label="Company">
-            <select className="h-9 w-full rounded-lg border px-2" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
+            <select className="h-9 w-full rounded-lg border bg-card px-2 text-foreground" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
               {books.companies.map((company) => (
                 <option key={company.id} value={company.id}>
                   {company.name}
@@ -508,7 +508,7 @@ function RenterForm({ books, renter, onClose }: { books: Books; renter?: Renter;
               <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             </Field>
             <Field label="Prefers">
-              <select className="h-9 w-full rounded-lg border px-2" value={form.preferredContact} onChange={(e) => setForm({ ...form, preferredContact: e.target.value as Renter["preferredContact"] })}>
+              <select className="h-9 w-full rounded-lg border bg-card px-2 text-foreground" value={form.preferredContact} onChange={(e) => setForm({ ...form, preferredContact: e.target.value as Renter["preferredContact"] })}>
                 <option value="text">Text</option>
                 <option value="call">Call</option>
                 <option value="email">Email</option>
@@ -611,7 +611,7 @@ function Cars({ books, companyId }: { books: Books; companyId: string }) {
         }}
       >
         <Field label="Company">
-          <select className="h-9 rounded-lg border px-2" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
             {books.companies.map((company) => (
               <option key={company.id} value={company.id}>
                 {company.name}
@@ -638,7 +638,7 @@ function Cars({ books, companyId }: { books: Books; companyId: string }) {
           <Input value={form.weeklyRate} onChange={(e) => setForm({ ...form, weeklyRate: e.target.value })} />
         </Field>
         <Field label="Status">
-          <select className="h-9 rounded-lg border px-2" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
             <option value="available">Available</option>
             <option value="rented">Rented</option>
             <option value="shop">In the shop</option>
@@ -721,15 +721,16 @@ function Money({ books, companyId }: { books: Books; companyId: string }) {
             <div className="mt-2 grid grid-cols-2 gap-2">
               {([1, 2, 3, 4] as WeekNum[]).map((week) => {
                 const payment = findPayment(books.payments, renter.id, cursor.year, cursor.month, week);
+                const inLease = weekOverlapsLease(renter, cursor.year, cursor.month, week);
                 const tone = weekTone(week, due, closed, payment?.amount ?? 0, renter.weeklyRate);
                 return (
                   <button
                     key={week}
                     type="button"
-                    className={`rounded-lg px-2 py-2 text-left text-sm ${toneClass(tone)}`}
+                    className={`rounded-lg px-2 py-2 text-left text-sm ${inLease ? toneClass(tone) : "bg-transparent text-muted-foreground"}`}
                     onClick={() => setPaying({ renter, week })}
                   >
-                    Week {week}: {payment ? usd(payment.amount) : tone === "future" ? "—" : "Open"}
+                    Week {week}: {!inLease ? "—" : payment ? usd(payment.amount) : tone === "future" ? "—" : "Open"}
                   </button>
                 );
               })}
@@ -758,15 +759,16 @@ function Money({ books, companyId }: { books: Books; companyId: string }) {
                 </td>
                 {([1, 2, 3, 4] as WeekNum[]).map((week) => {
                   const payment = findPayment(books.payments, renter.id, cursor.year, cursor.month, week);
+                  const inLease = weekOverlapsLease(renter, cursor.year, cursor.month, week);
                   const tone = weekTone(week, due, closed, payment?.amount ?? 0, renter.weeklyRate);
                   return (
                     <td key={week} className="px-3 py-2">
                       <button
                         type="button"
-                        className={`w-full rounded-lg px-2 py-2 text-left ${toneClass(tone)}`}
+                        className={`w-full rounded-lg px-2 py-2 text-left ${inLease ? toneClass(tone) : "text-muted-foreground"}`}
                         onClick={() => setPaying({ renter, week })}
                       >
-                        {payment ? usd(payment.amount) : tone === "future" ? "—" : "Open"}
+                        {!inLease ? "—" : payment ? usd(payment.amount) : tone === "future" ? "—" : "Open"}
                       </button>
                     </td>
                   );
@@ -793,10 +795,10 @@ function Money({ books, companyId }: { books: Books; companyId: string }) {
 }
 
 function toneClass(tone: string) {
-  if (tone === "paid") return "bg-emerald-50 text-emerald-900";
-  if (tone === "late") return "bg-red-50 text-red-900";
-  if (tone === "partial") return "bg-amber-50 text-amber-950";
-  if (tone === "due") return "bg-muted";
+  if (tone === "paid") return "bg-primary text-primary-foreground";
+  if (tone === "late") return "bg-[#3a241c] text-[#f0b2a4]";
+  if (tone === "partial") return "bg-[#3a2e18] text-primary";
+  if (tone === "due") return "bg-secondary text-foreground";
   return "bg-transparent text-muted-foreground";
 }
 
@@ -841,7 +843,7 @@ function PayForm({
             <Input value={amount} onChange={(e) => setAmount(e.target.value)} />
           </Field>
           <Field label="Paid on">
-            <Input placeholder="2026-03-01" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+            <Input placeholder="Type 2026-03-01" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
           </Field>
           <Field label="Note">
             <Input value={note} onChange={(e) => setNote(e.target.value)} />
@@ -905,10 +907,10 @@ function ExpenseBox({ books, companyId, expenses }: { books: Books; companyId: s
           <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
         </Field>
         <Field label="Date">
-          <Input placeholder="2026-03-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          <Input placeholder="Type 2026-03-01" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
         </Field>
         <Field label="Company">
-          <select className="h-9 rounded-lg border px-2" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={form.companyId} onChange={(e) => setForm({ ...form, companyId: e.target.value })}>
             {books.companies.map((company) => (
               <option key={company.id} value={company.id}>
                 {company.name}
@@ -988,7 +990,7 @@ function Issues({ books, companyId }: { books: Books; companyId: string }) {
         }}
       >
         <Field label="Renter">
-          <select className="h-9 rounded-lg border px-2" value={form.renterId} onChange={(e) => setForm({ ...form, renterId: e.target.value })}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={form.renterId} onChange={(e) => setForm({ ...form, renterId: e.target.value })}>
             {renters.map((renter) => (
               <option key={renter.id} value={renter.id}>
                 {renter.name}
@@ -1003,7 +1005,7 @@ function Issues({ books, companyId }: { books: Books; companyId: string }) {
           <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </Field>
         <Field label="Date">
-          <Input placeholder="2026-03-01" value={form.issuedOn} onChange={(e) => setForm({ ...form, issuedOn: e.target.value })} />
+          <Input placeholder="Type 2026-03-01" value={form.issuedOn} onChange={(e) => setForm({ ...form, issuedOn: e.target.value })} />
         </Field>
         <Button type="submit">Add {kind}</Button>
       </form>
@@ -1081,7 +1083,7 @@ function Files({ books, companyId }: { books: Books; companyId: string }) {
       <h2 className="text-2xl font-semibold">Files</h2>
       <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-3">
         <Field label="Renter">
-          <select className="h-9 rounded-lg border px-2" value={renterId} onChange={(e) => setRenterId(e.target.value)}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={renterId} onChange={(e) => setRenterId(e.target.value)}>
             {renters.map((renter) => (
               <option key={renter.id} value={renter.id}>
                 {renter.name}
@@ -1090,7 +1092,7 @@ function Files({ books, companyId }: { books: Books; companyId: string }) {
           </select>
         </Field>
         <Field label="Kind">
-          <select className="h-9 rounded-lg border px-2" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={kind} onChange={(e) => setKind(e.target.value)}>
             <option value="license">License or ID</option>
             <option value="agreement">Signed agreement</option>
             <option value="lease">Lease contract</option>
@@ -1174,7 +1176,7 @@ function ImportSheet({ books, companyId }: { books: Books; companyId: string }) 
       </p>
       <div className="grid gap-3 rounded-xl border bg-card p-4">
         <Field label="This sheet contains">
-          <select className="h-9 rounded-lg border px-2" value={kind} onChange={(e) => setKind(e.target.value as SheetKind)}>
+          <select className="h-9 rounded-lg border bg-card px-2 text-foreground" value={kind} onChange={(e) => setKind(e.target.value as SheetKind)}>
             <option value="renters">Renters</option>
             <option value="vehicles">Cars</option>
             <option value="payments">Rent payments</option>
@@ -1198,7 +1200,7 @@ function ImportSheet({ books, companyId }: { books: Books; companyId: string }) 
             {SHEET_FIELDS[kind].map((field) => (
               <Field key={field.key} label={field.label}>
                 <select
-                  className="h-9 rounded-lg border px-2"
+                  className="h-9 rounded-lg border bg-card px-2 text-foreground"
                   value={preview.map[field.key] ?? -1}
                   onChange={(e) => setPreview({ ...preview, map: { ...preview.map, [field.key]: Number(e.target.value) } })}
                 >
@@ -1287,7 +1289,12 @@ function Setup({ books }: { books: Books }) {
         >
           <h3 className="font-medium">Models</h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            {books.models.map((item) => item.name).join(", ") || "None yet"}
+            {books.models
+              .map((item) => {
+                const make = books.makes.find((entry) => entry.id === item.makeId)?.name;
+                return make ? `${make} ${item.name}` : item.name;
+              })
+              .join(", ") || "None yet"}
           </p>
           <div className="mt-3 grid gap-2">
             <Input value={model.make} onChange={(e) => setModel({ ...model, make: e.target.value })} placeholder="Make" />

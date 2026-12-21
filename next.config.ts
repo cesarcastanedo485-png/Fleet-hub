@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   serverExternalPackages: ["@electric-sql/pglite", "pg", "read-excel-file"],
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {
