@@ -43,17 +43,18 @@ const NAV = [
 export function OfficeApp({ view, renterId }: { view: string; renterId?: string }) {
   return (
     <Gate>
-      <BooksProvider>
-        <Shell view={view} renterId={renterId} />
-      </BooksProvider>
+      {(passwordShort) => (
+        <BooksProvider>
+          <Shell view={view} renterId={renterId} passwordShort={passwordShort} />
+        </BooksProvider>
+      )}
     </Gate>
   );
 }
 
-function Gate({ children }: { children: React.ReactNode }) {
+function Gate({ children }: { children: (passwordShort: boolean) => React.ReactNode }) {
   const [state, setState] = useState<"loading" | "locked" | "open" | "missing">("loading");
-  const [localFallback, setLocalFallback] = useState(false);
-  const [localPassword, setLocalPassword] = useState("");
+  const [passwordShort, setPasswordShort] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,9 +62,8 @@ function Gate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void fetch("/api/session", { cache: "no-store" })
       .then((response) => response.json())
-      .then((data: { unlocked?: boolean; localFallback?: boolean; localPassword?: string; passwordMissing?: boolean }) => {
-        setLocalFallback(Boolean(data.localFallback));
-        setLocalPassword(data.localPassword ?? "");
+      .then((data: { unlocked?: boolean; passwordMissing?: boolean; passwordShort?: boolean }) => {
+        setPasswordShort(Boolean(data.passwordShort));
         if (data.passwordMissing) setState("missing");
         else setState(data.unlocked ? "open" : "locked");
       })
@@ -85,6 +85,8 @@ function Gate({ children }: { children: React.ReactNode }) {
       setError(data.error || "Could not sign in.");
       return;
     }
+    const session = await fetch("/api/session", { cache: "no-store" }).then((item) => item.json()) as { passwordShort?: boolean };
+    setPasswordShort(Boolean(session.passwordShort));
     setState("open");
   }
 
@@ -110,11 +112,6 @@ function Gate({ children }: { children: React.ReactNode }) {
         <p className="mt-3 text-muted-foreground">
           Everyone signs in with the same password. The books are shared, so a payment saved on one phone shows up for the rest of the office.
         </p>
-        {localFallback ? (
-          <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-sm">
-            This local preview made its own password: <span className="font-medium">{localPassword}</span>. The published app uses the password you set.
-          </p>
-        ) : null}
         <form className="mt-6 space-y-3" onSubmit={unlock}>
           <Label htmlFor="password">Office password</Label>
           <Input
@@ -133,10 +130,10 @@ function Gate({ children }: { children: React.ReactNode }) {
       </main>
     );
   }
-  return children;
+  return children(passwordShort);
 }
 
-function Shell({ view, renterId }: { view: string; renterId?: string }) {
+function Shell({ view, renterId, passwordShort }: { view: string; renterId?: string; passwordShort: boolean }) {
   const { books, error, loading } = useBooks();
   const pathname = usePathname();
   const router = useRouter();
@@ -201,6 +198,11 @@ function Shell({ view, renterId }: { view: string; renterId?: string }) {
         </nav>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-5 pb-16">
+        {passwordShort ? (
+          <p className="mb-4 rounded-xl border bg-card px-4 py-3 text-sm">
+            The office password is shorter than 10 characters. Change it in Setup before the books hold real customer records.
+          </p>
+        ) : null}
         {view === "home" ? <Home books={books} companyId={companyId} /> : null}
         {view === "renters" ? <Renters books={books} companyId={companyId} /> : null}
         {view === "renter" ? <RenterDetail books={books} renterId={renterId ?? ""} /> : null}
@@ -246,6 +248,7 @@ function Home({ books, companyId }: { books: Books; companyId: string }) {
             className="mt-3"
             variant="outline"
             onClick={() => {
+              if (!window.confirm("Erase the practice renters, cars, and sample money? This cannot be undone.")) return;
               void act("eraseSample").then(() => toast("Practice books erased."));
             }}
           >
@@ -276,7 +279,9 @@ function Home({ books, companyId }: { books: Books; companyId: string }) {
                 </Link>
               </li>
             ))}
-          {renters.every((renter) => owedByRenter(books, renter, today) <= 0.009) ? (
+          {renters.length === 0 ? (
+            <li className="px-4 py-6 text-sm text-muted-foreground">No renters yet. Add one on Renters, or bring in a spreadsheet.</li>
+          ) : renters.every((renter) => owedByRenter(books, renter, today) <= 0.009) ? (
             <li className="px-4 py-6 text-sm text-muted-foreground">Nothing open for this view.</li>
           ) : null}
         </ul>
@@ -362,6 +367,7 @@ function RenterDetail({ books, renterId }: { books: Books; renterId: string }) {
           <Button
             variant="outline"
             onClick={() => {
+              if (!window.confirm(`Archive ${renter.name}? They leave the active lists.`)) return;
               void act("archiveRenter", { id: renter.id }).then(() => toast("Renter archived."));
             }}
           >
@@ -1231,10 +1237,50 @@ function Setup({ books }: { books: Books }) {
   const [make, setMake] = useState("");
   const [model, setModel] = useState({ make: "", model: "" });
   const [category, setCategory] = useState("");
+  const [passwords, setPasswords] = useState({ current: "", next: "", again: "" });
   return (
     <div className="space-y-4">
       <h2 className="text-2xl font-semibold">Setup</h2>
       <p className="text-sm text-muted-foreground">Companies, makes, models, and expense categories stay available to everyone.</p>
+      <section className="rounded-xl border bg-card p-4">
+        <h3 className="font-medium">Office password</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Everyone uses this one password. Use at least 10 characters. Changing it locks every phone, including this one.
+        </p>
+        <form
+          className="mt-3 grid gap-2 sm:grid-cols-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (passwords.next !== passwords.again) {
+              toast("The new passwords do not match.");
+              return;
+            }
+            void act("changePassword", { current: passwords.current, next: passwords.next })
+              .then(() => {
+                toast("Password changed. Sign in again.");
+                window.location.reload();
+              })
+              .catch((error: Error) => toast(error.message));
+          }}
+        >
+          <Input type="password" autoComplete="current-password" placeholder="Current password" value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} />
+          <Input type="password" autoComplete="new-password" placeholder="New password" value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} />
+          <Input type="password" autoComplete="new-password" placeholder="New password again" value={passwords.again} onChange={(e) => setPasswords({ ...passwords, again: e.target.value })} />
+          <Button type="submit">Change password</Button>
+        </form>
+        <Button
+          className="mt-3"
+          variant="outline"
+          onClick={() => {
+            if (!window.confirm("Lock every phone that is signed in, including this one?")) return;
+            void act("lockAll").then(() => {
+              void fetch("/api/logout", { method: "POST" }).then(() => window.location.reload());
+            });
+          }}
+        >
+          Lock every phone
+        </Button>
+      </section>
       <section className="rounded-xl border bg-card p-4">
         <h3 className="font-medium">Companies</h3>
         <ul className="mt-2 space-y-1 text-sm">

@@ -5,5 +5,5 @@ export async function POST(request: Request) {
     return Response.json({ error: "This request was blocked." }, { status: 403 });
   }
   await dropSession(request);
-  return Response.json({ ok: true }, { headers: { "set-cookie": clearSessionCookie() } });
+  return Response.json({ ok: true }, { headers: { "set-cookie": clearSessionCookie(request) } });
 }

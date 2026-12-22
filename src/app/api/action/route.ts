@@ -1,4 +1,5 @@
-import { requireOffice } from "@/lib/auth";
+import { changeOfficePassword, requireOffice } from "@/lib/auth";
+import { sql } from "@/lib/db";
 import {
   archiveRenter,
   clearPayment,
@@ -154,6 +155,12 @@ async function run(type: string, payload: Record<string, unknown>): Promise<stri
       return;
     case "eraseSample":
       await eraseSample();
+      return;
+    case "changePassword":
+      await changeOfficePassword(text(payload.current), text(payload.next));
+      return;
+    case "lockAll":
+      await sql("delete from sessions");
       return;
     default:
       throw new Error("Unknown action.");

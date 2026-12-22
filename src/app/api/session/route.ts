@@ -1,13 +1,12 @@
-import { officePassword, sessionOk } from "@/lib/auth";
+import { officePasswordConfigured, officePasswordIsShort, sessionOk } from "@/lib/auth";
 
 export async function GET(request: Request) {
-  const gate = await officePassword();
+  const unlocked = await sessionOk(request);
   return Response.json(
     {
-      unlocked: await sessionOk(request),
-      localFallback: gate.localFallback,
-      localPassword: gate.localFallback ? gate.password : "",
-      passwordMissing: gate.missing,
+      unlocked,
+      passwordMissing: !(await officePasswordConfigured()),
+      passwordShort: unlocked ? await officePasswordIsShort() : false,
     },
     { headers: { "cache-control": "private, no-store" } },
   );

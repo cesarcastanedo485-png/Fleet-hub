@@ -11,8 +11,18 @@ function dayOfMonth(year: number, month: number, day: number): string {
   return todayIso(new Date(year, month - 1, day));
 }
 
+function publishedBooks(): boolean {
+  return (process.env.CURSOR_APP_ID?.trim() ?? "") !== "" || (process.env.DATABASE_URL?.trim() ?? "") !== "";
+}
+
 export async function ensureSampleBooks(): Promise<void> {
   const setting = await sql<{ value: string }>("select value from settings where key = $1", ["sample"]);
+  if (publishedBooks()) {
+    if (setting[0]?.value === "pending") {
+      await sql("update settings set value = $1 where key = $2", ["cleared", "sample"]);
+    }
+    return;
+  }
   if (setting[0]?.value !== "pending") {
     await alignSampleLeases();
     return;

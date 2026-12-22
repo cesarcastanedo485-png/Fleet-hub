@@ -24,10 +24,10 @@ npm install
 npm run dev
 ```
 
-Open the local address. The sign-in screen shows a password created for that local copy only. The published app uses `ADMIN_PASSWORD`.
+Open the local address. A local copy keeps its own password in `.pglite/local-password`. The published app uses `ADMIN_PASSWORD`. A sign-in lasts 12 hours. After 6 wrong tries, that visitor waits 15 minutes.
 
 ## Published use
 
 Set `ADMIN_PASSWORD` to the password the office will share. The published app keeps the books in its own database, so a save from one phone is visible to the next person who opens it.
 
-Sample renters are included so the screens can be tried. Erase them from Today before entering the real fleet.
+The published books start empty, with 247 Rents and Nexius already listed. Add renters by hand or import a spreadsheet. In Setup, change the office password to at least 10 characters, and use Lock every phone if a device should be signed out.

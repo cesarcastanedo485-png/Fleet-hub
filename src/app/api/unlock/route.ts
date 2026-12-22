@@ -5,14 +5,19 @@ import {
   recordFailedUnlock,
   unlockBlocked,
 } from "@/lib/unlock-limit";
-import { createSession, officePassword, passwordsMatch, sameOriginWrite, sessionCookie } from "@/lib/auth";
+import {
+  createSession,
+  officePasswordConfigured,
+  sameOriginWrite,
+  sessionCookie,
+  verifyOfficePassword,
+} from "@/lib/auth";
 
 export async function POST(request: Request) {
   if (!sameOriginWrite(request)) {
     return Response.json({ error: "This request was blocked." }, { status: 403 });
   }
-  const gate = await officePassword();
-  if (gate.missing) {
+  if (!(await officePasswordConfigured())) {
     return Response.json(
       { error: "The office password has not been set yet. Add ADMIN_PASSWORD, then try again." },
       { status: 503 },
@@ -39,7 +44,7 @@ export async function POST(request: Request) {
     }
   })();
   const password = typeof body?.password === "string" ? body.password : "";
-  if (password.length > 200 || !passwordsMatch(password, gate.password)) {
+  if (!(await verifyOfficePassword(password))) {
     await recordFailedUnlock(key);
     await pauseAfterFailure();
     return Response.json({ error: "That password did not match." }, { status: 401 });

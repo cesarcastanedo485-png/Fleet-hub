@@ -1,7 +1,12 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { sql } from "./db";
+
+const scrypt = promisify(scryptCallback);
+const SESSION_SECONDS = 60 * 60 * 12;
+const MIN_PASSWORD = 10;
 
 const COOKIE = "fleet_session";
 
@@ -45,6 +50,60 @@ export function passwordsMatch(input: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+async function storedPasswordHash(): Promise<string> {
+  const rows = await sql<{ value: string }>("select value from settings where key = $1", ["office_password"]);
+  return rows[0]?.value ?? "";
+}
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const derived = (await scrypt(password, salt, 32)) as Buffer;
+  return `scrypt$${salt}$${derived.toString("hex")}`;
+}
+
+async function hashMatches(password: string, stored: string): Promise<boolean> {
+  const [scheme, salt, hex] = stored.split("$");
+  if (scheme !== "scrypt" || !salt || !hex) return false;
+  const derived = (await scrypt(password, salt, 32)) as Buffer;
+  const expected = Buffer.from(hex, "hex");
+  if (derived.length !== expected.length) return false;
+  return timingSafeEqual(derived, expected);
+}
+
+export async function officePasswordConfigured(): Promise<boolean> {
+  if (await storedPasswordHash()) return true;
+  return !(await officePassword()).missing;
+}
+
+export async function verifyOfficePassword(input: string): Promise<boolean> {
+  if (!input || input.length > 200) return false;
+  const stored = await storedPasswordHash();
+  if (stored) return hashMatches(input, stored);
+  const gate = await officePassword();
+  if (gate.missing) return false;
+  return passwordsMatch(input, gate.password);
+}
+
+export async function officePasswordIsShort(): Promise<boolean> {
+  if (await storedPasswordHash()) return false;
+  const gate = await officePassword();
+  return !gate.missing && gate.password.length < MIN_PASSWORD;
+}
+
+export async function changeOfficePassword(current: string, next: string): Promise<void> {
+  if (!(await verifyOfficePassword(current))) throw new Error("The current password did not match.");
+  const clean = next.trim();
+  if (clean.length < MIN_PASSWORD) throw new Error("Use at least 10 characters for the new password.");
+  if (clean.length > 200) throw new Error("That password is too long.");
+  if (await verifyOfficePassword(clean)) throw new Error("Pick a different password.");
+  await sql(
+    `insert into settings (key, value) values ($1, $2)
+     on conflict (key) do update set value = excluded.value`,
+    ["office_password", await hashPassword(clean)],
+  );
+  await sql("delete from sessions");
+}
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -70,7 +129,7 @@ export async function sessionOk(request: Request): Promise<boolean> {
 
 export async function createSession(): Promise<string> {
   const token = randomBytes(32).toString("hex");
-  const expires = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30);
+  const expires = new Date(Date.now() + SESSION_SECONDS * 1000);
   await sql("delete from sessions where expires_at <= now()");
   await sql("insert into sessions (token_hash, expires_at) values ($1, $2)", [
     hashToken(token),
@@ -85,13 +144,19 @@ export async function dropSession(request: Request): Promise<void> {
   await sql("delete from sessions where token_hash = $1", [hashToken(token)]);
 }
 
-export function sessionCookie(token: string, request: Request): string {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}${secure}`;
+function cookieSecure(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
+  const https = forwarded === "https" || new URL(request.url).protocol === "https:" || published;
+  return https ? "; Secure" : "";
 }
 
-export function clearSessionCookie(): string {
-  return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
+export function sessionCookie(token: string, request: Request): string {
+  return `${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_SECONDS}${cookieSecure(request)}`;
+}
+
+export function clearSessionCookie(request: Request): string {
+  return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${cookieSecure(request)}`;
 }
 
 export function sameOriginWrite(request: Request): boolean {
