@@ -30,4 +30,4 @@ Open the local address. A local copy keeps its own password in `.pglite/local-pa
 
 Set `ADMIN_PASSWORD` to the password the office will share. The published app keeps the books in its own database, so a save from one phone is visible to the next person who opens it.
 
-The published books start empty, with 247 Rents and Nexius already listed. Add renters by hand or import a spreadsheet. In Setup, change the office password to at least 10 characters, and use Lock every phone if a device should be signed out.
+The published books start empty, with 247 Rents and Nexius already listed. Add renters by hand or import a spreadsheet. In Setup, change the office password to more than 10 characters, and use Lock every phone if a device should be signed out. A password of 10 characters or fewer can sign in once, then the app asks for a longer one before the books open. Wrong tries are limited for that visitor, so one person cannot lock the whole office out.

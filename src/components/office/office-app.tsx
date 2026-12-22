@@ -43,28 +43,27 @@ const NAV = [
 export function OfficeApp({ view, renterId }: { view: string; renterId?: string }) {
   return (
     <Gate>
-      {(passwordShort) => (
-        <BooksProvider>
-          <Shell view={view} renterId={renterId} passwordShort={passwordShort} />
-        </BooksProvider>
-      )}
+      <BooksProvider>
+        <Shell view={view} renterId={renterId} />
+      </BooksProvider>
     </Gate>
   );
 }
 
-function Gate({ children }: { children: (passwordShort: boolean) => React.ReactNode }) {
-  const [state, setState] = useState<"loading" | "locked" | "open" | "missing">("loading");
-  const [passwordShort, setPasswordShort] = useState(false);
+function Gate({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<"loading" | "locked" | "open" | "missing" | "change">("loading");
   const [password, setPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [againPassword, setAgainPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void fetch("/api/session", { cache: "no-store" })
       .then((response) => response.json())
-      .then((data: { unlocked?: boolean; passwordMissing?: boolean; passwordShort?: boolean }) => {
-        setPasswordShort(Boolean(data.passwordShort));
+      .then((data: { unlocked?: boolean; passwordMissing?: boolean; mustChangePassword?: boolean }) => {
         if (data.passwordMissing) setState("missing");
+        else if (data.unlocked && data.mustChangePassword) setState("change");
         else setState(data.unlocked ? "open" : "locked");
       })
       .catch(() => setState("locked"));
@@ -85,9 +84,32 @@ function Gate({ children }: { children: (passwordShort: boolean) => React.ReactN
       setError(data.error || "Could not sign in.");
       return;
     }
-    const session = await fetch("/api/session", { cache: "no-store" }).then((item) => item.json()) as { passwordShort?: boolean };
-    setPasswordShort(Boolean(session.passwordShort));
-    setState("open");
+    const session = (await fetch("/api/session", { cache: "no-store" }).then((item) => item.json())) as {
+      mustChangePassword?: boolean;
+    };
+    setState(session.mustChangePassword ? "change" : "open");
+  }
+
+  async function changePassword(event: React.FormEvent) {
+    event.preventDefault();
+    if (nextPassword !== againPassword) {
+      setError("The new passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const response = await fetch("/api/action", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "changePassword", payload: { current: password, next: nextPassword } }),
+    });
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    setBusy(false);
+    if (!response.ok) {
+      setError(data.error || "Could not change the password.");
+      return;
+    }
+    window.location.reload();
   }
 
   if (state === "loading") {
@@ -101,6 +123,43 @@ function Gate({ children }: { children: (passwordShort: boolean) => React.ReactN
         <p className="mt-3 text-muted-foreground">
           Set ADMIN_PASSWORD for this app, then reload. Everyone in the office uses that same password.
         </p>
+      </main>
+    );
+  }
+  if (state === "change") {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5">
+        <p className="text-sm font-medium text-primary">Fleet Hub</p>
+        <h1 className="mt-2 font-heading text-4xl leading-none">Choose a longer password</h1>
+        <p className="mt-3 text-muted-foreground">
+          The office password has to be more than 10 characters. After you save it, sign in again with the new password.
+        </p>
+        <form className="mt-6 space-y-3" onSubmit={changePassword}>
+          <Label htmlFor="next-password">New office password</Label>
+          <Input
+            id="next-password"
+            type="password"
+            minLength={11}
+            autoComplete="new-password"
+            value={nextPassword}
+            onChange={(event) => setNextPassword(event.target.value)}
+            className="h-11"
+          />
+          <Label htmlFor="again-password">New password again</Label>
+          <Input
+            id="again-password"
+            type="password"
+            minLength={11}
+            autoComplete="new-password"
+            value={againPassword}
+            onChange={(event) => setAgainPassword(event.target.value)}
+            className="h-11"
+          />
+          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          <Button type="submit" className="h-11 w-full" disabled={busy}>
+            {busy ? "Saving…" : "Save the new password"}
+          </Button>
+        </form>
       </main>
     );
   }
@@ -130,10 +189,10 @@ function Gate({ children }: { children: (passwordShort: boolean) => React.ReactN
       </main>
     );
   }
-  return children(passwordShort);
+  return children;
 }
 
-function Shell({ view, renterId, passwordShort }: { view: string; renterId?: string; passwordShort: boolean }) {
+function Shell({ view, renterId }: { view: string; renterId?: string }) {
   const { books, error, loading } = useBooks();
   const pathname = usePathname();
   const router = useRouter();
@@ -198,11 +257,6 @@ function Shell({ view, renterId, passwordShort }: { view: string; renterId?: str
         </nav>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-5 pb-16">
-        {passwordShort ? (
-          <p className="mb-4 rounded-xl border bg-card px-4 py-3 text-sm">
-            The office password is shorter than 10 characters. Change it in Setup before the books hold real customer records.
-          </p>
-        ) : null}
         {view === "home" ? <Home books={books} companyId={companyId} /> : null}
         {view === "renters" ? <Renters books={books} companyId={companyId} /> : null}
         {view === "renter" ? <RenterDetail books={books} renterId={renterId ?? ""} /> : null}
@@ -1245,7 +1299,7 @@ function Setup({ books }: { books: Books }) {
       <section className="rounded-xl border bg-card p-4">
         <h3 className="font-medium">Office password</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          Everyone uses this one password. Use at least 10 characters. Changing it locks every phone, including this one.
+          Everyone uses this one password. Use more than 10 characters. Changing it locks every phone, including this one.
         </p>
         <form
           className="mt-3 grid gap-2 sm:grid-cols-3"
@@ -1264,8 +1318,8 @@ function Setup({ books }: { books: Books }) {
           }}
         >
           <Input type="password" autoComplete="current-password" placeholder="Current password" value={passwords.current} onChange={(e) => setPasswords({ ...passwords, current: e.target.value })} />
-          <Input type="password" autoComplete="new-password" placeholder="New password" value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} />
-          <Input type="password" autoComplete="new-password" placeholder="New password again" value={passwords.again} onChange={(e) => setPasswords({ ...passwords, again: e.target.value })} />
+          <Input type="password" minLength={11} autoComplete="new-password" placeholder="New password" value={passwords.next} onChange={(e) => setPasswords({ ...passwords, next: e.target.value })} />
+          <Input type="password" minLength={11} autoComplete="new-password" placeholder="New password again" value={passwords.again} onChange={(e) => setPasswords({ ...passwords, again: e.target.value })} />
           <Button type="submit">Change password</Button>
         </form>
         <Button

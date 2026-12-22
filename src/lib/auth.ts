@@ -6,7 +6,7 @@ import { sql } from "./db";
 
 const scrypt = promisify(scryptCallback);
 const SESSION_SECONDS = 60 * 60 * 12;
-const MIN_PASSWORD = 10;
+const MIN_PASSWORD = 11;
 
 const COOKIE = "fleet_session";
 
@@ -84,16 +84,14 @@ export async function verifyOfficePassword(input: string): Promise<boolean> {
   return passwordsMatch(input, gate.password);
 }
 
-export async function officePasswordIsShort(): Promise<boolean> {
-  if (await storedPasswordHash()) return false;
-  const gate = await officePassword();
-  return !gate.missing && gate.password.length < MIN_PASSWORD;
+export function passwordNeedsChange(password: string): boolean {
+  return password.trim().length < MIN_PASSWORD;
 }
 
 export async function changeOfficePassword(current: string, next: string): Promise<void> {
   if (!(await verifyOfficePassword(current))) throw new Error("The current password did not match.");
   const clean = next.trim();
-  if (clean.length < MIN_PASSWORD) throw new Error("Use at least 10 characters for the new password.");
+  if (clean.length < MIN_PASSWORD) throw new Error("Use more than 10 characters for the new password.");
   if (clean.length > 200) throw new Error("That password is too long.");
   if (await verifyOfficePassword(clean)) throw new Error("Pick a different password.");
   await sql(
@@ -127,13 +125,24 @@ export async function sessionOk(request: Request): Promise<boolean> {
   return rows.length > 0;
 }
 
-export async function createSession(): Promise<string> {
+export async function sessionMustChangePassword(request: Request): Promise<boolean> {
+  const token = readSessionToken(request);
+  if (!token) return false;
+  const rows = await sql<{ must_change_password: boolean }>(
+    "select must_change_password from sessions where token_hash = $1 and expires_at > now()",
+    [hashToken(token)],
+  );
+  return rows[0]?.must_change_password === true;
+}
+
+export async function createSession(mustChangePassword = false): Promise<string> {
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + SESSION_SECONDS * 1000);
   await sql("delete from sessions where expires_at <= now()");
-  await sql("insert into sessions (token_hash, expires_at) values ($1, $2)", [
+  await sql("insert into sessions (token_hash, expires_at, must_change_password) values ($1, $2, $3)", [
     hashToken(token),
     expires.toISOString(),
+    mustChangePassword,
   ]);
   return token;
 }
@@ -165,12 +174,18 @@ export function sameOriginWrite(request: Request): boolean {
   return site === "same-origin" || site === "none";
 }
 
-export async function requireOffice(request: Request): Promise<Response | null> {
+export async function requireOffice(
+  request: Request,
+  options?: { allowPasswordChange?: boolean },
+): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD" && !sameOriginWrite(request)) {
     return Response.json({ error: "This request was blocked." }, { status: 403 });
   }
   if (!(await sessionOk(request))) {
     return Response.json({ error: "Sign in with the office password." }, { status: 401 });
+  }
+  if (!options?.allowPasswordChange && (await sessionMustChangePassword(request))) {
+    return Response.json({ error: "Change the office password before opening the books." }, { status: 403 });
   }
   return null;
 }

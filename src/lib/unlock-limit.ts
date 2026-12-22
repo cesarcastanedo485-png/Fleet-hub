@@ -3,7 +3,6 @@ import { sql } from "./db";
 
 const WINDOW = "15 minutes";
 const PER_CLIENT = 6;
-const GLOBAL = 30;
 
 export function clientKey(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
@@ -19,12 +18,7 @@ export async function unlockBlocked(key: string): Promise<boolean> {
      where client_key = $1 and attempted_at > now() - interval '${WINDOW}'`,
     [key],
   );
-  if (Number(client[0]?.n ?? 0) >= PER_CLIENT) return true;
-  const all = await sql<{ n: string }>(
-    `select count(*)::text as n from unlock_attempts
-     where attempted_at > now() - interval '${WINDOW}'`,
-  );
-  return Number(all[0]?.n ?? 0) >= GLOBAL;
+  return Number(client[0]?.n ?? 0) >= PER_CLIENT;
 }
 
 export async function recordFailedUnlock(key: string): Promise<void> {

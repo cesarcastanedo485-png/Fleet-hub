@@ -24,9 +24,9 @@ import { isoDate, todayIso } from "@/lib/calc";
 import type { ChargeKind, ContactPref, DocKind, VehicleStatus, WeekNum } from "@/lib/types";
 
 export async function POST(request: Request) {
-  const denied = await requireOffice(request);
-  if (denied) return denied;
   const body = (await request.json().catch(() => null)) as { type?: string; payload?: Record<string, unknown> } | null;
+  const denied = await requireOffice(request, { allowPasswordChange: body?.type === "changePassword" });
+  if (denied) return denied;
   if (!body?.type) return Response.json({ error: "Missing action." }, { status: 400 });
   const payload = body.payload ?? {};
   try {

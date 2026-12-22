@@ -10,6 +10,7 @@ import {
   officePasswordConfigured,
   sameOriginWrite,
   sessionCookie,
+  passwordNeedsChange,
   verifyOfficePassword,
 } from "@/lib/auth";
 
@@ -50,7 +51,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "That password did not match." }, { status: 401 });
   }
   await clearFailedUnlocks(key);
-  const token = await createSession();
+  const token = await createSession(passwordNeedsChange(password));
   return Response.json(
     { ok: true },
     { headers: { "set-cookie": sessionCookie(token, request), "cache-control": "private, no-store" } },

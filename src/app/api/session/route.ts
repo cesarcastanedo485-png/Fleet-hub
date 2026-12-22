@@ -1,4 +1,4 @@
-import { officePasswordConfigured, officePasswordIsShort, sessionOk } from "@/lib/auth";
+import { officePasswordConfigured, sessionMustChangePassword, sessionOk } from "@/lib/auth";
 
 export async function GET(request: Request) {
   const unlocked = await sessionOk(request);
@@ -6,7 +6,7 @@ export async function GET(request: Request) {
     {
       unlocked,
       passwordMissing: !(await officePasswordConfigured()),
-      passwordShort: unlocked ? await officePasswordIsShort() : false,
+      mustChangePassword: unlocked ? await sessionMustChangePassword(request) : false,
     },
     { headers: { "cache-control": "private, no-store" } },
   );

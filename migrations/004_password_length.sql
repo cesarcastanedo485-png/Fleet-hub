@@ -1,0 +1,1 @@
+alter table sessions add column if not exists must_change_password boolean not null default false;
