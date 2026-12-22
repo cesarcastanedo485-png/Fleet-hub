@@ -1,15 +1,42 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { sql } from "./db";
 
 const COOKIE = "fleet_session";
-const LOCAL_PASSWORD = "fleet-office";
 
-export function officePassword(): { password: string; localFallback: boolean; missing: boolean } {
+export type OfficePassword = {
+  password: string;
+  localFallback: boolean;
+  missing: boolean;
+};
+
+async function localPreviewPassword(): Promise<string> {
+  const dir = path.join(process.cwd(), ".pglite");
+  const file = path.join(dir, "local-password");
+  await mkdir(dir, { recursive: true });
+  try {
+    const existing = (await readFile(file, "utf8")).trim();
+    if (existing.length >= 12) return existing;
+  } catch {
+    // First local start creates the file below.
+  }
+  const created = randomBytes(12).toString("base64url");
+  try {
+    await writeFile(file, created, { flag: "wx", mode: 0o600 });
+    return created;
+  } catch {
+    return (await readFile(file, "utf8")).trim();
+  }
+}
+
+export async function officePassword(): Promise<OfficePassword> {
   const fromEnv = process.env.ADMIN_PASSWORD?.trim() ?? "";
   if (fromEnv) return { password: fromEnv, localFallback: false, missing: false };
   const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
-  if (published) return { password: "", localFallback: false, missing: true };
-  return { password: LOCAL_PASSWORD, localFallback: true, missing: false };
+  const production = process.env.NODE_ENV === "production";
+  if (published || production) return { password: "", localFallback: false, missing: true };
+  return { password: await localPreviewPassword(), localFallback: true, missing: false };
 }
 
 export function passwordsMatch(input: string, expected: string): boolean {

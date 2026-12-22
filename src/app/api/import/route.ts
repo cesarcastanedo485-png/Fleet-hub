@@ -17,6 +17,7 @@ export async function POST(request: Request) {
 
   try {
     const table = await tableFrom(form);
+    if (table.rows.length > 400) throw new Error("That sheet has more than 400 rows. Split it, then import again.");
     const map = mapRaw ? (JSON.parse(mapRaw) as Record<string, number>) : guessMap(table.headers, kind);
     if (previewOnly) {
       return Response.json({ headers: table.headers, rows: table.rows.slice(0, 8), map, rowCount: table.rows.length });
@@ -40,6 +41,7 @@ async function tableFrom(form: FormData) {
       throw new Error("Google did not share that sheet. Set it to anyone with the link can view, or upload the file.");
     }
     const text = await response.text();
+    if (text.length > 1_500_000) throw new Error("That sheet is too large. Split it, then import again.");
     if (text.includes("<html")) {
       throw new Error("That sheet is not public. Share it so anyone with the link can view, or download it and upload the file.");
     }
@@ -56,12 +58,15 @@ async function tableFrom(form: FormData) {
     const text = rows
       .map((row) => row.map((cell) => csvCell(cell == null ? "" : String(cell))).join(","))
       .join("\n");
+    if (text.length > 1_500_000) throw new Error("That sheet is too large. Split it, then import again.");
     return parseTable(text);
   }
   if (name.endsWith(".xls")) {
     throw new Error("Save the sheet as .xlsx or .csv, then upload it again.");
   }
-  return parseTable(await file.text());
+  const text = await file.text();
+  if (text.length > 1_500_000) throw new Error("That sheet is too large. Split it, then import again.");
+  return parseTable(text);
 }
 
 function csvCell(value: string): string {

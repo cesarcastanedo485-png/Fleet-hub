@@ -1,4 +1,5 @@
 import { bool, num, sql, str } from "./db";
+import { safeFileName, sniffMime } from "./files";
 import { ensureSampleBooks, rememberMakeModel } from "./seed";
 import type {
   Books,
@@ -454,11 +455,13 @@ export async function saveDocument(input: {
 }): Promise<string> {
   if (!input.renterId) throw new Error("Pick the renter.");
   if (input.contentBase64.length > 7_000_000) throw new Error("That file is too large. Keep it under 5 MB.");
+  const bytes = Buffer.from(input.contentBase64, "base64");
+  if (bytes.length === 0 || bytes.length > 5_000_000) throw new Error("That file is too large. Keep it under 5 MB.");
   const id = uid();
   await sql(
     `insert into documents (id, company_id, renter_id, kind, name, mime, content_base64)
      values ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, input.companyId, input.renterId, input.kind, input.name, input.mime || "application/octet-stream", input.contentBase64],
+    [id, input.companyId, input.renterId, input.kind, safeFileName(input.name), sniffMime(bytes), input.contentBase64],
   );
   return id;
 }

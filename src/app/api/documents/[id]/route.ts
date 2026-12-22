@@ -1,5 +1,6 @@
 import { requireOffice } from "@/lib/auth";
 import { readDocument } from "@/lib/books";
+import { documentHeaders, sniffMime } from "@/lib/files";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   const denied = await requireOffice(request);
@@ -8,11 +9,6 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const doc = await readDocument(id);
   if (!doc) return Response.json({ error: "File not found." }, { status: 404 });
   const bytes = Buffer.from(doc.contentBase64, "base64");
-  return new Response(bytes, {
-    headers: {
-      "content-type": doc.mime || "application/octet-stream",
-      "content-disposition": `inline; filename="${doc.name.replace(/"/g, "")}"`,
-      "cache-control": "private, no-store",
-    },
-  });
+  const mime = sniffMime(bytes);
+  return new Response(bytes, { headers: documentHeaders(doc.name, mime) });
 }

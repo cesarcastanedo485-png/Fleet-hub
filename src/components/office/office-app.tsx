@@ -53,6 +53,7 @@ export function OfficeApp({ view, renterId }: { view: string; renterId?: string 
 function Gate({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<"loading" | "locked" | "open" | "missing">("loading");
   const [localFallback, setLocalFallback] = useState(false);
+  const [localPassword, setLocalPassword] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -60,8 +61,9 @@ function Gate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void fetch("/api/session", { cache: "no-store" })
       .then((response) => response.json())
-      .then((data: { unlocked?: boolean; localFallback?: boolean; passwordMissing?: boolean }) => {
+      .then((data: { unlocked?: boolean; localFallback?: boolean; localPassword?: string; passwordMissing?: boolean }) => {
         setLocalFallback(Boolean(data.localFallback));
+        setLocalPassword(data.localPassword ?? "");
         if (data.passwordMissing) setState("missing");
         else setState(data.unlocked ? "open" : "locked");
       })
@@ -110,7 +112,7 @@ function Gate({ children }: { children: React.ReactNode }) {
         </p>
         {localFallback ? (
           <p className="mt-3 rounded-lg bg-muted px-3 py-2 text-sm">
-            This preview uses the temporary password <span className="font-medium">fleet-office</span>. The published app uses the password you set.
+            This local preview made its own password: <span className="font-medium">{localPassword}</span>. The published app uses the password you set.
           </p>
         ) : null}
         <form className="mt-6 space-y-3" onSubmit={unlock}>

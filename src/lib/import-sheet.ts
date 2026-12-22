@@ -81,8 +81,23 @@ export async function applySheet(
       });
       if (before) updated++;
       else added++;
-      const refreshed = await loadBooks();
-      books.vehicles = refreshed.vehicles;
+      const savedId = before?.id;
+      if (savedId) {
+        books.vehicles = books.vehicles.map((vehicle) =>
+          vehicle.id === savedId
+            ? {
+                ...vehicle,
+                make,
+                model: cell(row, map, "model") || vehicle.model,
+                plate,
+                vin: cell(row, map, "vin") || vehicle.vin,
+              }
+            : vehicle,
+        );
+      } else {
+        const refreshed = await loadBooks();
+        books.vehicles = refreshed.vehicles;
+      }
     }
   }
 

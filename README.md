@@ -24,7 +24,7 @@ npm install
 npm run dev
 ```
 
-Open the local address and sign in with `fleet-office`. That password is only for local use. The published app uses `ADMIN_PASSWORD`.
+Open the local address. The sign-in screen shows a password created for that local copy only. The published app uses `ADMIN_PASSWORD`.
 
 ## Published use
 
